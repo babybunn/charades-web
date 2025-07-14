@@ -1,103 +1,365 @@
-import Image from "next/image";
+'use client'
+import { useEffect, useRef, useState } from 'react'
+import './globals.css'
+
+// Starter crypto-related word list
+const WORDS = [
+  'Bitcoin',
+  'Ethereum',
+  'Solana',
+  'Binance',
+  'Vitalik Buterin',
+  'Satoshi Nakamoto',
+  'Dogecoin',
+  'Cardano',
+  'Polygon',
+  'Avalanche',
+  'CZ',
+  'Coinbase',
+  'Kraken',
+  'Uniswap',
+  'Chainlink',
+  'NFT',
+  'OpenSea',
+  'Metamask',
+  'Ledger',
+  'Trezor',
+  'Ripple',
+  'XRP',
+  'Litecoin',
+  'Shiba Inu',
+  'Aave',
+  'DeFi',
+  'Staking',
+  'Gas Fees',
+  'Smart Contract',
+  'Layer 2',
+  'Arbitrum',
+  'Optimism',
+  'Block Explorer',
+  'Etherscan',
+  'DAO',
+  'Stablecoin',
+  'USDT',
+  'USDC',
+  'DEX',
+  'Yield Farming',
+]
+
+const GAME_DURATION = 10 // seconds
+
+function shuffle(array: string[]) {
+  const arr = [...array]
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+  }
+  return arr
+}
+
+type Result = { word: string; result: 'guessed' | 'skipped' }
 
 export default function Home() {
-  return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm/6 text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-[family-name:var(--font-geist-mono)] font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [started, setStarted] = useState(false)
+  const [getReady, setGetReady] = useState(false) // NEW: get ready state
+  const [getReadyTime, setGetReadyTime] = useState(3) // NEW: get ready timer
+  const [timeLeft, setTimeLeft] = useState(GAME_DURATION)
+  const [words, setWords] = useState<string[]>([])
+  const [currentIdx, setCurrentIdx] = useState(0)
+  const [results, setResults] = useState<Result[]>([])
+  const [gameOver, setGameOver] = useState(false)
+  const [orientationActive, setOrientationActive] = useState(false)
+  const lastActionRef = useRef<'none' | 'up' | 'down'>('none')
+  const vibratedRef = useRef(false) // NEW: track if vibration has occurred
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+  // Start game: now triggers get ready countdown
+  const startGame = () => {
+    setWords(shuffle(WORDS))
+    setStarted(true)
+    setGetReady(true)
+    setGetReadyTime(3)
+    setTimeLeft(GAME_DURATION)
+    setCurrentIdx(0)
+    setResults([])
+    setGameOver(false)
+    setOrientationActive(false) // Will activate after get ready
+    vibratedRef.current = false // Reset vibration for new game
+  }
+
+  // Get Ready countdown effect
+  useEffect(() => {
+    if (!getReady) return
+    if (getReadyTime <= 0) {
+      setGetReady(false)
+      setOrientationActive(true)
+      return
+    }
+    const timer = setTimeout(() => setGetReadyTime(getReadyTime - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [getReady, getReadyTime])
+
+  // Timer
+  useEffect(() => {
+    if (!started || gameOver || getReady) return
+    if (timeLeft <= 0) {
+      setGameOver(true)
+      setOrientationActive(false)
+      return
+    }
+    // Vibrate when time is <= 3s, only once
+    if (timeLeft <= 3 && !vibratedRef.current) {
+      if (typeof window !== 'undefined' && window.navigator.vibrate) {
+        window.navigator.vibrate([300, 100, 300])
+      }
+      vibratedRef.current = true
+    }
+    const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [started, timeLeft, gameOver, getReady])
+
+  // Device orientation handler
+  useEffect(() => {
+    if (!orientationActive) return
+    const handleOrientation = (event: DeviceOrientationEvent) => {
+      // gamma: left/right, beta: front/back
+      // Tilt down (guess): beta > 45
+      // Tilt up (skip): beta < -45
+      if (lastActionRef.current !== 'none') return
+      if (event.beta !== null) {
+        if (event.beta > 45) {
+          lastActionRef.current = 'down'
+          handleGuess('guessed')
+        } else if (event.beta < -45) {
+          lastActionRef.current = 'up'
+          handleGuess('skipped')
+        }
+      }
+    }
+    window.addEventListener('deviceorientation', handleOrientation)
+    return () => window.removeEventListener('deviceorientation', handleOrientation)
+    // eslint-disable-next-line
+  }, [orientationActive, currentIdx, started, gameOver])
+
+  // Reset lastActionRef after word changes
+  useEffect(() => {
+    lastActionRef.current = 'none'
+  }, [currentIdx])
+
+  const handleGuess = (result: 'guessed' | 'skipped') => {
+    setResults((prev) => [...prev, { word: words[currentIdx], result }])
+    if (currentIdx < words.length - 1) {
+      setCurrentIdx(currentIdx + 1)
+    } else {
+      setGameOver(true)
+      setOrientationActive(false)
+    }
+  }
+
+  // Manual buttons for desktop testing
+  const handleManual = (result: 'guessed' | 'skipped') => {
+    if (gameOver) return
+    handleGuess(result)
+  }
+
+  // Score
+  const score = results.filter((r) => r.result === 'guessed').length
+
+  // Colorful background
+  // const bgGradient = 'linear-gradient(135deg, #ff69b4 0%, #b2ff59 50%, #fff176 100%)'
+
+  return (
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'black',
+        fontFamily: 'system-ui, sans-serif',
+      }}
+    >
+      {!started && (
+        <div style={{ textAlign: 'center' }}>
+          <h1 style={{ fontSize: '2.5rem', color: '#ff69b4', marginBottom: 16 }}>
+            Crypto Charades
+          </h1>
+          <p style={{ fontSize: '1.2rem', color: '#333', marginBottom: 32 }}>
+            Guess as many crypto words as you can in 180 seconds!
+            <br />
+            Tilt <b>down</b> for correct, <b>up</b> to skip.
+          </p>
+          <button
+            onClick={startGame}
+            style={{
+              background: '#b2ff59',
+              color: '#333',
+              fontWeight: 'bold',
+              fontSize: '1.5rem',
+              border: 'none',
+              borderRadius: 16,
+              padding: '16px 40px',
+              boxShadow: '0 4px 16px #ff69b4aa',
+              cursor: 'pointer',
+              marginTop: 24,
+            }}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+            Start Game
+          </button>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
-  );
+      )}
+
+      {/* Get Ready Countdown Screen */}
+      {started && getReady && (
+        <div style={{ textAlign: 'center', width: '100%' }}>
+          <div
+            style={{
+              fontSize: '2.5rem',
+              color: '#ff69b4',
+              fontWeight: 'bold',
+              marginBottom: 24,
+              marginTop: 32,
+            }}
+          >
+            Get Ready!
+          </div>
+          <div
+            style={{
+              fontSize: '1.5rem',
+              color: '#b2ff59',
+              marginBottom: 32,
+            }}
+          >
+            Turn your phone to face your friends
+          </div>
+          <div
+            style={{
+              fontSize: '4rem',
+              color: '#fff176',
+              fontWeight: 'bold',
+              marginBottom: 16,
+            }}
+          >
+            {getReadyTime}
+          </div>
+        </div>
+      )}
+
+      {started && !gameOver && !getReady && (
+        <div style={{ textAlign: 'center', width: '100%' }}>
+          <div style={{ fontSize: '1.2rem', color: '#fff176', marginBottom: 8 }}>
+            Time Left: <b>{timeLeft}s</b>
+          </div>
+          <div
+            style={{
+              background: '#fff',
+              color: '#ff69b4',
+              borderRadius: 24,
+              padding: '40px 16px',
+              margin: '32px auto',
+              maxWidth: 320,
+              fontSize: '2rem',
+              fontWeight: 'bold',
+              boxShadow: '0 2px 16px #b2ff5988',
+              minHeight: 120,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {words[currentIdx]}
+          </div>
+          <div style={{ marginTop: 24 }}>
+            <button
+              onClick={() => handleManual('guessed')}
+              style={{
+                background: '#ff69b4',
+                color: '#fff',
+                border: 'none',
+                borderRadius: 12,
+                padding: '12px 32px',
+                fontSize: '1.2rem',
+                marginRight: 16,
+                boxShadow: '0 2px 8px #fff17688',
+                cursor: 'pointer',
+              }}
+            >
+              Correct (↓)
+            </button>
+            <button
+              onClick={() => handleManual('skipped')}
+              style={{
+                background: '#fff176',
+                color: '#333',
+                border: 'none',
+                borderRadius: 12,
+                padding: '12px 32px',
+                fontSize: '1.2rem',
+                boxShadow: '0 2px 8px #ff69b488',
+                cursor: 'pointer',
+              }}
+            >
+              Skip (↑)
+            </button>
+          </div>
+          <div style={{ marginTop: 32, color: '#333', fontSize: '1rem' }}>
+            <b>Tip:</b> Tilt your phone <span style={{ color: '#b2ff59' }}>down</span> for correct,{' '}
+            <span style={{ color: '#fff176' }}>up</span> to skip!
+          </div>
+        </div>
+      )}
+
+      {gameOver && (
+        <div style={{ textAlign: 'center', width: '100%' }}>
+          <h2 style={{ color: '#b2ff59', fontSize: '2rem', marginBottom: 8 }}>Time&apos;s Up!</h2>
+          <div style={{ fontSize: '1.5rem', color: '#ff69b4', marginBottom: 16 }}>
+            Score: <b>{score}</b>
+          </div>
+          <div
+            style={{
+              margin: '0 auto',
+              maxWidth: 340,
+              background: '#fff',
+              borderRadius: 16,
+              padding: 16,
+              boxShadow: '0 2px 12px #b2ff5988',
+            }}
+          >
+            <h3 style={{ color: '#ff69b4', fontSize: '1.2rem', marginBottom: 8 }}>Results</h3>
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+              {results.map((r, i) => (
+                <li
+                  key={i}
+                  style={{
+                    marginBottom: 8,
+                    color: r.result === 'guessed' ? '#b2ff59' : '#fff176',
+                    fontWeight: r.result === 'guessed' ? 'bold' : 'normal',
+                  }}
+                >
+                  {r.word} {r.result === 'guessed' ? '✔️' : '⏭️'}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <button
+            onClick={startGame}
+            style={{
+              background: '#ff69b4',
+              color: '#fff',
+              fontWeight: 'bold',
+              fontSize: '1.2rem',
+              border: 'none',
+              borderRadius: 12,
+              padding: '12px 32px',
+              marginTop: 32,
+              boxShadow: '0 2px 8px #fff17688',
+              cursor: 'pointer',
+            }}
+          >
+            Play Again
+          </button>
+        </div>
+      )}
+    </main>
+  )
 }
