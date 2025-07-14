@@ -120,25 +120,63 @@ export default function Home() {
   // Device orientation handler
   useEffect(() => {
     if (!orientationActive) return
+
+    let lastBeta = 0
+    const THRESHOLD = 45
+    const COOLDOWN = 1000 // ms to wait before allowing next tilt
+    let lastTiltTime = 0
+
     const handleOrientation = (event: DeviceOrientationEvent) => {
-      // gamma: left/right, beta: front/back
-      // Tilt down (guess): beta > 45
-      // Tilt up (skip): beta < -45
-      if (lastActionRef.current !== 'none') return
-      if (event.beta !== null) {
-        if (event.beta > 45) {
-          lastActionRef.current = 'down'
-          handleGuess('guessed')
-        } else if (event.beta < -45) {
-          lastActionRef.current = 'up'
-          handleGuess('skipped')
+      if (!event.beta) return
+
+      const now = Date.now()
+      if (now - lastTiltTime < COOLDOWN) return
+
+      const currentBeta = event.beta
+      const tiltDifference = currentBeta - lastBeta
+
+      // Debug info during development
+      console.log('Beta (front/back tilt):', currentBeta)
+      console.log('Tilt difference:', tiltDifference)
+
+      // Tilt down (phone face down): beta increases significantly
+      if (tiltDifference > THRESHOLD) {
+        lastTiltTime = now
+        handleGuess('guessed')
+        if (window.navigator.vibrate) {
+          window.navigator.vibrate(100) // Short vibration for feedback
         }
       }
+      // Tilt up (phone face up): beta decreases significantly
+      else if (tiltDifference < -THRESHOLD) {
+        lastTiltTime = now
+        handleGuess('skipped')
+        if (window.navigator.vibrate) {
+          window.navigator.vibrate([50, 50, 50]) // Triple short vibration for skip
+        }
+      }
+
+      lastBeta = currentBeta
     }
+
     window.addEventListener('deviceorientation', handleOrientation)
     return () => window.removeEventListener('deviceorientation', handleOrientation)
-    // eslint-disable-next-line
-  }, [orientationActive, currentIdx, started, gameOver])
+  }, [orientationActive])
+
+  // Add debug info display during development
+  const [debugInfo, setDebugInfo] = useState({ beta: 0 })
+  useEffect(() => {
+    if (!orientationActive) return
+
+    const debugHandler = (event: DeviceOrientationEvent) => {
+      if (event.beta !== null) {
+        setDebugInfo({ beta: event.beta })
+      }
+    }
+
+    window.addEventListener('deviceorientation', debugHandler)
+    return () => window.removeEventListener('deviceorientation', debugHandler)
+  }, [orientationActive])
 
   // Reset lastActionRef after word changes
   useEffect(() => {
@@ -250,6 +288,10 @@ export default function Home() {
           <div style={{ fontSize: '1.2rem', color: '#fff176', marginBottom: 8 }}>
             Time Left: <b>{timeLeft}s</b>
           </div>
+          {/* Add debug info during development */}
+          <div style={{ fontSize: '0.8rem', color: '#666', marginBottom: 8 }}>
+            Beta: {debugInfo.beta.toFixed(1)}°
+          </div>
           <div
             style={{
               background: '#fff',
@@ -268,6 +310,13 @@ export default function Home() {
             }}
           >
             {words[currentIdx]}
+          </div>
+          <div style={{ marginTop: 32, color: '#fff', fontSize: '1rem' }}>
+            <b>Instructions:</b>
+            <br />
+            Tilt phone <span style={{ color: '#b2ff59' }}>face down</span> for correct (+1 point)
+            <br />
+            Tilt phone <span style={{ color: '#fff176' }}>face up</span> to skip
           </div>
           <div style={{ marginTop: 24 }}>
             <button
@@ -301,10 +350,6 @@ export default function Home() {
             >
               Skip (↑)
             </button>
-          </div>
-          <div style={{ marginTop: 32, color: '#333', fontSize: '1rem' }}>
-            <b>Tip:</b> Tilt your phone <span style={{ color: '#b2ff59' }}>down</span> for correct,{' '}
-            <span style={{ color: '#fff176' }}>up</span> to skip!
           </div>
         </div>
       )}
